@@ -1,0 +1,59 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Card {
+  id              String    @id
+  name            String
+  manaCost        String?
+  cmc             Float     @default(0)
+  colors          String    @default("[]")
+  colorIdentity   String    @default("[]")
+  typeLine        String
+  oracleText      String?
+  power           String?
+  toughness       String?
+  loyalty         String?
+  setCode         String
+  setName         String
+  collectorNumber String
+  rarity          String
+  layout          String    @default("normal")
+  cardFaces       String?
+  imageUris       String?
+  priceUsd        String?
+  priceEur        String?
+  priceUsdFoil    String?
+  priceEurFoil    String?
+  pricesUpdatedAt DateTime?
+  legalities      String    @default("{}")
+  quantity        Int       @default(1)
+  addedAt         DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([name])
+  @@index([setCode])
+  @@index([rarity])
+}
+
+model ImportLog {
+  id        String   @id @default(cuid())
+  rawInput  String
+  found     Int
+  notFound  Int
+  errors    String?
+  createdAt DateTime @default(now())
+}
+
+model AgentConversation {
+  id        String   @id @default(cuid())
+  title     String?
+  messages  String   @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

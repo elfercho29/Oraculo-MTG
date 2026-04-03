@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cp -r \"C:\\\\Users\\\\arias\\\\Desktop\\\\Claude Code\\\\oraculo-tmp/.\" \"C:\\\\Users\\\\arias\\\\Desktop\\\\Claude Code\\\\Oraculo/\")",
+      "Bash(rm -rf \"C:\\\\Users\\\\arias\\\\Desktop\\\\Claude Code\\\\oraculo-tmp\")",
+      "Bash(npm install:*)",
+      "Bash(npx prisma:*)",
+      "Bash(npx tsc:*)",
+      "Bash(ls \"C:\\\\Users\\\\arias\\\\Desktop\\\\Claude Code\\\\Oraculo\"/*.db)",
+      "Bash(ls \"C:\\\\Users\\\\arias\\\\Desktop\\\\Claude Code\\\\Oraculo\\\\prisma\"/*.db)",
+      "mcp__Claude_Preview__preview_start"
+    ]
+  }
+}
