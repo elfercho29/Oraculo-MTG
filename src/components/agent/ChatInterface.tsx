@@ -109,6 +109,15 @@ export default function ChatInterface() {
                 ta.error = event.error;
                 setToolActivity(Array.from(pendingTools.values()));
               }
+            } else if (event.type === "error") {
+              const errorMsg = event.message ?? "Error desconocido del servidor";
+              setMessages((prev) => {
+                const last = prev[prev.length - 1];
+                if (last?.role === "assistant") {
+                  return [...prev.slice(0, -1), { role: "assistant", content: `⚠️ ${errorMsg}` }];
+                }
+                return [...prev, { role: "assistant", content: `⚠️ ${errorMsg}` }];
+              });
             }
           } catch { /* ignore parse errors */ }
         }

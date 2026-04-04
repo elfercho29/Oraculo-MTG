@@ -84,7 +84,19 @@ export async function POST(req: NextRequest) {
 
         send({ type: "done" });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Error desconocido";
+        let msg = "Error desconocido";
+        if (err instanceof Error) {
+          // Parse Anthropic API errors for cleaner messages
+          if (err.message.includes("credit balance is too low")) {
+            msg = "Sin créditos en la API de Anthropic. Ve a console.anthropic.com → Plans & Billing para añadir créditos.";
+          } else if (err.message.includes("invalid_api_key") || err.message.includes("authentication")) {
+            msg = "API Key de Anthropic inválida. Revisa tu ANTHROPIC_API_KEY en .env.local";
+          } else if (err.message.includes("rate_limit")) {
+            msg = "Demasiadas peticiones. Espera unos segundos e inténtalo de nuevo.";
+          } else {
+            msg = err.message;
+          }
+        }
         send({ type: "error", message: msg });
       } finally {
         controller.close();

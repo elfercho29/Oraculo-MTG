@@ -81,6 +81,18 @@ export const TOOL_DEFINITIONS: Tool[] = [
       required: ["role"],
     },
   },
+  {
+    name: "get_deck_details",
+    description:
+      "Obtiene el contenido completo de un mazo guardado (por nombre o ID) para analizarlo y sugerir mejoras. Devuelve todas las cartas agrupadas por zona con sus datos.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        name: { type: "string", description: "Nombre parcial o exacto del mazo" },
+        id: { type: "string", description: "ID del mazo" },
+      },
+    },
+  },
 ];
 
 // ─── Tool handlers ───────────────────────────────────────────────────────────
@@ -99,6 +111,8 @@ export async function handleTool(name: string, input: ToolInput): Promise<unknow
       return handleFindCardsForFormat(input);
     case "get_cards_by_role":
       return handleGetCardsByRole(input);
+    case "get_deck_details":
+      return handleGetDeckDetails(input);
     default:
       throw new Error(`Herramienta desconocida: ${name}`);
   }
@@ -328,5 +342,55 @@ async function handleGetCardsByRole(input: ToolInput) {
       priceEur: c.priceEur,
       quantity: c.quantity,
     })),
+  };
+}
+
+async function handleGetDeckDetails(input: ToolInput) {
+  const deck = await prisma.deck.findFirst({
+    where: input.id
+      ? { id: String(input.id) }
+      : { name: { contains: String(input.name ?? "") } },
+    include: {
+      cards: {
+        include: {
+          card: {
+            select: {
+              id: true, name: true, manaCost: true, cmc: true, typeLine: true,
+              oracleText: true, colors: true, colorIdentity: true, priceEur: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  if (!deck) return { error: "Mazo no encontrado" };
+
+  const byZone: Record<string, unknown[]> = {};
+  for (const dc of deck.cards) {
+    if (!byZone[dc.zone]) byZone[dc.zone] = [];
+    byZone[dc.zone].push({
+      quantity: dc.quantity,
+      name: dc.card.name,
+      manaCost: dc.card.manaCost,
+      cmc: dc.card.cmc,
+      typeLine: dc.card.typeLine,
+      oracleText: dc.card.oracleText,
+      colors: JSON.parse(dc.card.colors),
+      priceEur: dc.card.priceEur,
+    });
+  }
+
+  const totalMain = deck.cards
+    .filter((dc) => dc.zone === "mainboard")
+    .reduce((s, dc) => s + dc.quantity, 0);
+
+  return {
+    id: deck.id,
+    name: deck.name,
+    format: deck.format,
+    description: deck.description,
+    totalCards: totalMain,
+    cardsByZone: byZone,
   };
 }

@@ -8,12 +8,12 @@ datasource db {
 }
 
 model Card {
-  id              String    @id
+  id              String     @id
   name            String
   manaCost        String?
-  cmc             Float     @default(0)
-  colors          String    @default("[]")
-  colorIdentity   String    @default("[]")
+  cmc             Float      @default(0)
+  colors          String     @default("[]")
+  colorIdentity   String     @default("[]")
   typeLine        String
   oracleText      String?
   power           String?
@@ -23,7 +23,7 @@ model Card {
   setName         String
   collectorNumber String
   rarity          String
-  layout          String    @default("normal")
+  layout          String     @default("normal")
   cardFaces       String?
   imageUris       String?
   priceUsd        String?
@@ -31,10 +31,11 @@ model Card {
   priceUsdFoil    String?
   priceEurFoil    String?
   pricesUpdatedAt DateTime?
-  legalities      String    @default("{}")
-  quantity        Int       @default(1)
-  addedAt         DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  legalities      String     @default("{}")
+  quantity        Int        @default(1)
+  addedAt         DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  deckCards       DeckCard[]
 
   @@index([name])
   @@index([setCode])
@@ -56,4 +57,30 @@ model AgentConversation {
   messages  String   @default("[]")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model Deck {
+  id          String     @id @default(cuid())
+  name        String
+  format      String     @default("commander")
+  description String?
+  commanderId String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  cards       DeckCard[]
+
+  @@index([format])
+}
+
+model DeckCard {
+  id       String @id @default(cuid())
+  deckId   String
+  cardId   String
+  quantity Int    @default(1)
+  zone     String @default("mainboard")
+  deck     Deck   @relation(fields: [deckId], references: [id], onDelete: Cascade)
+  card     Card   @relation(fields: [cardId], references: [id])
+
+  @@unique([deckId, cardId, zone])
+  @@index([deckId])
 }
