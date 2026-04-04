@@ -23,7 +23,7 @@ interface DeckCardEntry {
   cardId: string;
   quantity: number;
   zone: string;
-  card: Card & { oracleText: string | null };
+  card: Card & { oracleText: string | null; quantity?: number };
 }
 
 interface DeckData {
@@ -53,10 +53,6 @@ const ZONE_LABELS: Record<string, string> = {
   sideboard: "Sideboard",
 };
 
-const RARITY_COLOR: Record<string, string> = {
-  mythic: "#e76f22", rare: "#c5a441", uncommon: "#8fa9af", common: "#d0d0d0",
-};
-
 export default function DeckBuilder({
   deck: initialDeck,
   collection,
@@ -76,6 +72,8 @@ export default function DeckBuilder({
   const [edhrecLoading, setEdhrecLoading] = useState(false);
   const [edhrecError, setEdhrecError] = useState<string | null>(null);
   const [edhrecFilter, setEdhrecFilter] = useState("");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("grid");
+  const [addingCard, setAddingCard] = useState<string | null>(null);
   const router = useRouter();
 
   const deckCardIds = new Set(deck.cards.map((dc) => dc.cardId));
@@ -123,6 +121,7 @@ export default function DeckBuilder({
     c.typeLine.toLowerCase().includes(search.toLowerCase())
   );
 
+  // Add card by ID (from collection)
   async function addCard(cardId: string) {
     const res = await fetch(`/api/decks/${deck.id}/cards`, {
       method: "POST",
@@ -130,15 +129,43 @@ export default function DeckBuilder({
       body: JSON.stringify({ cardId, zone, quantity: 1 }),
     });
     const data = await res.json();
-    if (data.ok !== false) {
+    if (data.ok !== false && !data.error) {
       setDeck((prev) => {
         const existing = prev.cards.find((c) => c.cardId === cardId && c.zone === zone);
         if (existing) {
           return { ...prev, cards: prev.cards.map((c) => c.cardId === cardId && c.zone === zone ? { ...c, quantity: c.quantity + 1 } : c) };
         }
-        const card = collection.find((c) => c.id === cardId)!;
-        return { ...prev, cards: [...prev.cards, { id: data.id, cardId, quantity: 1, zone, card: { ...card, oracleText: null } }] };
+        // Use card data from the API response if available
+        const card = data.card ?? collection.find((c) => c.id === cardId);
+        if (!card) return prev;
+        return { ...prev, cards: [...prev.cards, { id: data.id, cardId, quantity: 1, zone, card: { ...card, oracleText: card.oracleText ?? null, quantity: card.quantity } }] };
       });
+    }
+  }
+
+  // Add card by name (from EDHREC, may not be in collection)
+  async function addCardByName(cardName: string) {
+    setAddingCard(cardName);
+    try {
+      const res = await fetch(`/api/decks/${deck.id}/cards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardName, zone: "mainboard", quantity: 1 }),
+      });
+      const data = await res.json();
+      if (data.ok !== false && !data.error) {
+        setDeck((prev) => {
+          const existing = prev.cards.find((c) => c.cardId === data.cardId && c.zone === "mainboard");
+          if (existing) {
+            return { ...prev, cards: prev.cards.map((c) => c.cardId === data.cardId && c.zone === "mainboard" ? { ...c, quantity: c.quantity + 1 } : c) };
+          }
+          const card = data.card;
+          if (!card) return prev;
+          return { ...prev, cards: [...prev.cards, { id: data.id, cardId: data.cardId, quantity: 1, zone: "mainboard", card: { ...card, oracleText: card.oracleText ?? null, quantity: card.quantity ?? 0 } }] };
+        });
+      }
+    } finally {
+      setAddingCard(null);
     }
   }
 
@@ -206,9 +233,11 @@ export default function DeckBuilder({
     byZone[entry.zone].push(entry);
   }
 
-  const getImg = useCallback((card: Card) => {
-    try { return card.imageUris ? JSON.parse(card.imageUris).small : null; } catch { return null; }
+  const getImg = useCallback((card: { imageUris: string | null }, size: "small" | "normal" = "small") => {
+    try { return card.imageUris ? JSON.parse(card.imageUris)[size] : null; } catch { return null; }
   }, []);
+
+  const isOwned = (entry: DeckCardEntry) => (entry.card.quantity ?? 1) > 0;
 
   return (
     <div className="flex gap-6 h-full" style={{ minHeight: "calc(100vh - 130px)" }}>
@@ -226,7 +255,7 @@ export default function DeckBuilder({
                 color: leftTab === "collection" ? "var(--gold)" : "var(--muted)",
               }}
             >
-              Mi Colección
+              Mi Coleccion
             </button>
             {deck.format === "commander" && (
               <button
@@ -248,7 +277,7 @@ export default function DeckBuilder({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar carta…"
+                placeholder="Buscar carta..."
                 className="w-full px-2 py-1.5 rounded-lg text-sm focus:outline-none"
                 style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
               />
@@ -278,9 +307,9 @@ export default function DeckBuilder({
                       {img && <Image src={img} alt={card.name} width={24} height={34} className="rounded flex-shrink-0" style={{ objectFit: "cover" }} />}
                       <div className="flex-1 min-w-0">
                         <p className="text-xs truncate" style={{ color: inDeck ? "var(--gold-light)" : "var(--foreground)" }}>{card.name}</p>
-                        <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.6rem" }}>{card.typeLine.split("—")[0].trim()}</p>
+                        <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.6rem" }}>{card.typeLine.split("\u2014")[0].trim()}</p>
                       </div>
-                      <span className="text-xs flex-shrink-0" style={{ color: "var(--muted)" }}>{card.priceEur ? `${card.priceEur}€` : ""}</span>
+                      <span className="text-xs flex-shrink-0" style={{ color: "var(--muted)" }}>{card.priceEur ? `${card.priceEur}\u20AC` : ""}</span>
                     </div>
                   );
                 })}
@@ -294,11 +323,11 @@ export default function DeckBuilder({
               {/* EDHREC Recommendations Tab */}
               {!commanderName ? (
                 <p className="text-xs text-center py-6" style={{ color: "var(--muted)" }}>
-                  Añade un comandante para ver recomendaciones de EDHREC
+                  Anade un comandante para ver recomendaciones de EDHREC
                 </p>
               ) : edhrecLoading ? (
                 <div className="text-center py-8">
-                  <p className="text-xs animate-pulse" style={{ color: "#c084fc" }}>Cargando recomendaciones de EDHREC…</p>
+                  <p className="text-xs animate-pulse" style={{ color: "#c084fc" }}>Cargando recomendaciones de EDHREC...</p>
                 </div>
               ) : edhrecError ? (
                 <p className="text-xs text-center py-6" style={{ color: "#fca5a5" }}>
@@ -310,7 +339,7 @@ export default function DeckBuilder({
                     type="text"
                     value={edhrecFilter}
                     onChange={(e) => setEdhrecFilter(e.target.value)}
-                    placeholder="Filtrar recomendaciones…"
+                    placeholder="Filtrar recomendaciones..."
                     className="w-full px-2 py-1.5 rounded-lg text-sm focus:outline-none"
                     style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
                   />
@@ -320,12 +349,17 @@ export default function DeckBuilder({
                   <div className="max-h-[60vh] overflow-y-auto space-y-0.5 scrollbar-thin">
                     {filteredEdhrec.slice(0, 100).map((rec) => {
                       const inDeck = deck.cards.some((dc) => dc.card.name === rec.name);
+                      const isAdding = addingCard === rec.name;
                       return (
                         <div
                           key={rec.name}
-                          className="flex items-center gap-2 px-2 py-1.5 rounded transition-colors"
-                          style={{ cursor: rec.owned ? "pointer" : "default" }}
-                          onClick={() => rec.cardId && addCard(rec.cardId)}
+                          className="flex items-center gap-2 px-2 py-1.5 rounded transition-colors cursor-pointer hover:bg-white/5"
+                          style={{ opacity: isAdding ? 0.5 : 1 }}
+                          onClick={() => {
+                            if (isAdding) return;
+                            if (rec.cardId) addCard(rec.cardId);
+                            else addCardByName(rec.name);
+                          }}
                         >
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-1">
@@ -337,14 +371,18 @@ export default function DeckBuilder({
                               >
                                 {rec.name}
                               </p>
-                              {rec.owned && (
+                              {rec.owned ? (
                                 <span className="text-xs flex-shrink-0" style={{ color: "#34d399", fontSize: "0.6rem" }}>
-                                  ✓
+                                  \u2713
+                                </span>
+                              ) : (
+                                <span className="text-xs flex-shrink-0" style={{ color: "#fb923c", fontSize: "0.6rem" }}>
+                                  \ud83d\uded2
                                 </span>
                               )}
                             </div>
                             <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.6rem" }}>
-                              {rec.category} · {rec.percentDecks}% mazos
+                              {rec.category} \u00B7 {rec.percentDecks}% mazos
                             </p>
                           </div>
                           <div className="text-right flex-shrink-0">
@@ -382,13 +420,13 @@ export default function DeckBuilder({
                 autoFocus
               />
               <button onClick={saveName} disabled={saving} className="text-xs px-2 py-1 rounded" style={{ backgroundColor: "var(--gold)", color: "#111" }}>
-                {saving ? "…" : "✓"}
+                {saving ? "\u2026" : "\u2713"}
               </button>
               <button onClick={() => setEditingName(false)} className="text-xs" style={{ color: "var(--muted)" }}>Cancelar</button>
             </div>
           ) : (
             <button onClick={() => setEditingName(true)} className="text-left hover:opacity-80">
-              <h2 className="text-xl font-bold" style={{ color: "var(--gold)" }}>{deck.name} ✎</h2>
+              <h2 className="text-xl font-bold" style={{ color: "var(--gold)" }}>{deck.name} \u270E</h2>
             </button>
           )}
           <select
@@ -399,50 +437,156 @@ export default function DeckBuilder({
           >
             {FORMAT_OPTIONS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
           </select>
+
+          {/* View mode toggle */}
+          <div className="flex gap-0.5 rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+            <button
+              onClick={() => setViewMode("grid")}
+              className="px-2 py-1 text-xs"
+              style={{ backgroundColor: viewMode === "grid" ? "rgba(201,168,76,0.2)" : "var(--card-bg)", color: viewMode === "grid" ? "var(--gold)" : "var(--muted)" }}
+              title="Vista cuadricula"
+            >
+              \u25A6
+            </button>
+            <button
+              onClick={() => setViewMode("list")}
+              className="px-2 py-1 text-xs"
+              style={{ backgroundColor: viewMode === "list" ? "rgba(201,168,76,0.2)" : "var(--card-bg)", color: viewMode === "list" ? "var(--gold)" : "var(--muted)" }}
+              title="Vista lista"
+            >
+              \u2630
+            </button>
+          </div>
+
           <button
             onClick={exportDecklist}
             className="ml-auto text-xs px-3 py-1.5 rounded-lg"
             style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)", color: "var(--muted)" }}
           >
-            ⬇ Exportar
+            \u2B07 Exportar
           </button>
         </div>
 
         {/* Cards by zone */}
         {deck.cards.length === 0 ? (
           <div className="text-center py-12" style={{ color: "var(--muted)" }}>
-            <p>Busca cartas en el panel izquierdo y haz click para añadirlas</p>
+            <p>Busca cartas en el panel izquierdo y haz click para anadirlas</p>
           </div>
         ) : (
           ["commander", "mainboard", "sideboard"].map((z) => {
             const entries = byZone[z];
             if (!entries?.length) return null;
             const total = entries.reduce((s, e) => s + e.quantity, 0);
+            const sorted = entries.sort((a, b) => a.card.cmc - b.card.cmc || a.card.name.localeCompare(b.card.name));
+
             return (
               <div key={z}>
                 <p className="text-xs font-semibold mb-2" style={{ color: "var(--muted)" }}>
                   {ZONE_LABELS[z]} ({total})
                 </p>
-                <div className="space-y-0.5">
-                  {entries
-                    .sort((a, b) => a.card.cmc - b.card.cmc || a.card.name.localeCompare(b.card.name))
-                    .map((entry) => {
+
+                {viewMode === "grid" ? (
+                  /* GRID VIEW */
+                  <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))" }}>
+                    {sorted.map((entry) => {
+                      const img = getImg(entry.card, "normal");
+                      const owned = isOwned(entry);
+                      return (
+                        <div
+                          key={entry.id}
+                          className="relative rounded-xl overflow-hidden group"
+                          style={{
+                            aspectRatio: "63/88",
+                            border: !owned ? "2px dashed #fb923c" : z === "commander" ? "2px solid var(--gold)" : "1px solid var(--border)",
+                          }}
+                        >
+                          {img ? (
+                            <Image
+                              src={img}
+                              alt={entry.card.name}
+                              fill
+                              sizes="150px"
+                              className="object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center p-2" style={{ backgroundColor: "var(--card-bg)" }}>
+                              <p className="text-xs text-center" style={{ color: "var(--muted)" }}>{entry.card.name}</p>
+                            </div>
+                          )}
+
+                          {/* Quantity badge */}
+                          {entry.quantity > 1 && (
+                            <div
+                              className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold"
+                              style={{ backgroundColor: "rgba(0,0,0,0.8)", color: "var(--gold)" }}
+                            >
+                              {entry.quantity}
+                            </div>
+                          )}
+
+                          {/* Not owned badge */}
+                          {!owned && (
+                            <div
+                              className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-xs font-semibold"
+                              style={{ backgroundColor: "rgba(251,146,60,0.9)", color: "#fff", fontSize: "0.6rem" }}
+                            >
+                              No tengo
+                            </div>
+                          )}
+
+                          {/* Hover overlay with actions */}
+                          <div className="absolute inset-x-0 bottom-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                            style={{ background: "linear-gradient(transparent, rgba(0,0,0,0.85))" }}
+                          >
+                            <div className="p-2 pt-6">
+                              <p className="text-xs font-semibold truncate" style={{ color: "#fff" }}>{entry.card.name}</p>
+                              <div className="flex gap-1 mt-1">
+                                <button
+                                  onClick={() => addCard(entry.cardId)}
+                                  className="flex-1 py-1 rounded text-xs font-bold"
+                                  style={{ backgroundColor: "rgba(201,168,76,0.3)", color: "var(--gold)" }}
+                                >+</button>
+                                <button
+                                  onClick={() => removeCard(entry.cardId, entry.zone)}
+                                  className="flex-1 py-1 rounded text-xs font-bold"
+                                  style={{ backgroundColor: "rgba(127,29,29,0.5)", color: "#fca5a5" }}
+                                >\u2212</button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  /* LIST VIEW */
+                  <div className="space-y-0.5">
+                    {sorted.map((entry) => {
                       const img = getImg(entry.card);
+                      const owned = isOwned(entry);
                       return (
                         <div
                           key={entry.id}
                           className="flex items-center gap-2 px-2 py-1.5 rounded group hover:bg-white/5 transition-colors"
+                          style={{ borderLeft: !owned ? "2px solid #fb923c" : "2px solid transparent" }}
                         >
                           {img && (
                             <Image src={img} alt={entry.card.name} width={24} height={34} className="rounded flex-shrink-0" style={{ objectFit: "cover" }} />
                           )}
                           <span className="w-5 text-center text-sm font-bold flex-shrink-0">{entry.quantity}</span>
                           <div className="flex-1 min-w-0">
-                            <Link href={`/card/${entry.cardId}`} className="text-sm hover:underline truncate block" style={{ color: "var(--gold-light)" }}>
-                              {entry.card.name}
-                            </Link>
+                            <div className="flex items-center gap-1">
+                              <Link href={`/card/${entry.cardId}`} className="text-sm hover:underline truncate block" style={{ color: owned ? "var(--gold-light)" : "#fb923c" }}>
+                                {entry.card.name}
+                              </Link>
+                              {!owned && (
+                                <span className="text-xs flex-shrink-0" style={{ color: "#fb923c", fontSize: "0.6rem" }}>
+                                  \ud83d\uded2
+                                </span>
+                              )}
+                            </div>
                             <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.65rem" }}>
-                              {entry.card.typeLine.split("—")[0].trim()}
+                              {entry.card.typeLine.split("\u2014")[0].trim()}
                             </p>
                           </div>
                           <ManaSymbols cost={entry.card.manaCost} />
@@ -456,12 +600,13 @@ export default function DeckBuilder({
                               onClick={() => removeCard(entry.cardId, entry.zone)}
                               className="w-5 h-5 rounded text-xs font-bold flex items-center justify-center"
                               style={{ backgroundColor: "rgba(127,29,29,0.4)", color: "#fca5a5" }}
-                            >−</button>
+                            >\u2212</button>
                           </div>
                         </div>
                       );
                     })}
-                </div>
+                  </div>
+                )}
               </div>
             );
           })
@@ -471,7 +616,7 @@ export default function DeckBuilder({
       {/* RIGHT — Stats panel */}
       <div className="w-56 flex-shrink-0">
         <div className="sticky top-4 p-4 rounded-xl" style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)" }}>
-          <p className="text-xs font-semibold mb-3" style={{ color: "var(--muted)" }}>ESTADÍSTICAS</p>
+          <p className="text-xs font-semibold mb-3" style={{ color: "var(--muted)" }}>ESTADISTICAS</p>
           <DeckStats cards={deck.cards} format={deck.format} commanderId={deck.commanderId} />
         </div>
       </div>

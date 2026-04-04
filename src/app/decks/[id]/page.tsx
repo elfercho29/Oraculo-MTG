@@ -24,6 +24,7 @@ export default async function DeckPage({ params }: { params: Promise<{ id: strin
       },
     }),
     prisma.card.findMany({
+      where: { quantity: { gt: 0 } },
       select: {
         id: true,
         name: true,
@@ -61,6 +62,7 @@ export default async function DeckPage({ params }: { params: Promise<{ id: strin
         imageUris: dc.card.imageUris,
         priceEur: dc.card.priceEur,
         oracleText: dc.card.oracleText,
+        quantity: dc.card.quantity,
       },
     })),
   };

@@ -45,7 +45,7 @@ export function parseCardList(text: string): ParsedCardEntry[] {
   return entries;
 }
 
-function mapScryfallCardToDb(card: ScryfallCard, quantity: number) {
+export function mapScryfallCardToDb(card: ScryfallCard, quantity: number) {
   // For DFCs, the root may not have image_uris — use first face
   let imageUris = card.image_uris;
   if (!imageUris && card.card_faces?.[0]?.image_uris) {

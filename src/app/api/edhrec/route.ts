@@ -86,7 +86,7 @@ export async function GET(req: NextRequest) {
       const owned = ownedMap.get(r.name);
       return {
         ...r,
-        owned: !!owned,
+        owned: !!owned && (owned.quantity ?? 0) > 0,
         cardId: owned?.id ?? null,
         quantity: owned?.quantity ?? 0,
         priceEur: owned?.priceEur ?? null,

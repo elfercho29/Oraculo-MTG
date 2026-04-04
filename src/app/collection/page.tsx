@@ -7,7 +7,7 @@ export const metadata = { title: "Colección | Oráculo MTG" };
 export const dynamic = "force-dynamic";
 
 export default async function CollectionPage() {
-  const cards = await prisma.card.findMany({ orderBy: { name: "asc" } });
+  const cards = await prisma.card.findMany({ where: { quantity: { gt: 0 } }, orderBy: { name: "asc" } });
   const total = cards.reduce((s, c) => s + c.quantity, 0);
 
   return (
