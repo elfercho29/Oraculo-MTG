@@ -240,11 +240,10 @@ export default function DeckBuilder({
   const isOwned = (entry: DeckCardEntry) => (entry.card.quantity ?? 1) > 0;
 
   return (
-    <div className="flex gap-6 h-full" style={{ minHeight: "calc(100vh - 130px)" }}>
+    <div className="flex flex-col gap-4">
 
-      {/* LEFT — Card selector + EDHREC */}
-      <div className="w-72 flex-shrink-0 flex flex-col gap-3">
-        <div className="p-3 rounded-xl space-y-2 sticky top-4" style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)" }}>
+      {/* TOP — Card selector + EDHREC */}
+      <div className="p-3 rounded-xl space-y-2" style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)" }}>
           {/* Tabs */}
           <div className="flex gap-1">
             <button
@@ -292,7 +291,7 @@ export default function DeckBuilder({
                 <option value="sideboard">Sideboard</option>
               </select>
 
-              <div className="max-h-[60vh] overflow-y-auto space-y-0.5 scrollbar-thin">
+              <div className="max-h-48 overflow-y-auto space-y-0.5 scrollbar-thin">
                 {filtered.slice(0, 80).map((card) => {
                   const img = getImg(card);
                   const inDeck = deckCardIds.has(card.id);
@@ -346,7 +345,7 @@ export default function DeckBuilder({
                   <p className="text-xs" style={{ color: "var(--muted)" }}>
                     {edhrec.length} cartas populares para <span style={{ color: "#c084fc" }}>{commanderName}</span>
                   </p>
-                  <div className="max-h-[60vh] overflow-y-auto space-y-0.5 scrollbar-thin">
+                  <div className="max-h-48 overflow-y-auto space-y-0.5 scrollbar-thin">
                     {filteredEdhrec.slice(0, 100).map((rec) => {
                       const inDeck = deck.cards.some((dc) => dc.card.name === rec.name);
                       const isAdding = addingCard === rec.name;
@@ -402,11 +401,10 @@ export default function DeckBuilder({
               )}
             </>
           )}
-        </div>
       </div>
 
       {/* CENTER — Deck list */}
-      <div className="flex-1 flex flex-col gap-4 overflow-y-auto">
+      <div className="flex flex-col gap-4">
         {/* Deck header */}
         <div className="flex items-center gap-3 flex-wrap">
           {editingName ? (
@@ -500,19 +498,21 @@ export default function DeckBuilder({
                             border: !owned ? "2px dashed #fb923c" : z === "commander" ? "2px solid var(--gold)" : "1px solid var(--border)",
                           }}
                         >
-                          {img ? (
-                            <Image
-                              src={img}
-                              alt={entry.card.name}
-                              fill
-                              sizes="150px"
-                              className="object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center p-2" style={{ backgroundColor: "var(--card-bg)" }}>
-                              <p className="text-xs text-center" style={{ color: "var(--muted)" }}>{entry.card.name}</p>
-                            </div>
-                          )}
+                          <Link href={`/card/${entry.cardId}`} className="block w-full h-full relative">
+                            {img ? (
+                              <Image
+                                src={img}
+                                alt={entry.card.name}
+                                fill
+                                sizes="150px"
+                                className="object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center p-2" style={{ backgroundColor: "var(--card-bg)" }}>
+                                <p className="text-xs text-center" style={{ color: "var(--muted)" }}>{entry.card.name}</p>
+                              </div>
+                            )}
+                          </Link>
 
                           {/* Quantity badge */}
                           {entry.quantity > 1 && (
@@ -542,12 +542,12 @@ export default function DeckBuilder({
                               <p className="text-xs font-semibold truncate" style={{ color: "#fff" }}>{entry.card.name}</p>
                               <div className="flex gap-1 mt-1">
                                 <button
-                                  onClick={() => addCard(entry.cardId)}
+                                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); addCard(entry.cardId); }}
                                   className="flex-1 py-1 rounded text-xs font-bold"
                                   style={{ backgroundColor: "rgba(201,168,76,0.3)", color: "var(--gold)" }}
                                 >+</button>
                                 <button
-                                  onClick={() => removeCard(entry.cardId, entry.zone)}
+                                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); removeCard(entry.cardId, entry.zone); }}
                                   className="flex-1 py-1 rounded text-xs font-bold"
                                   style={{ backgroundColor: "rgba(127,29,29,0.5)", color: "#fca5a5" }}
                                 >\u2212</button>
@@ -613,12 +613,10 @@ export default function DeckBuilder({
         )}
       </div>
 
-      {/* RIGHT — Stats panel */}
-      <div className="w-56 flex-shrink-0">
-        <div className="sticky top-4 p-4 rounded-xl" style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)" }}>
-          <p className="text-xs font-semibold mb-3" style={{ color: "var(--muted)" }}>ESTADISTICAS</p>
-          <DeckStats cards={deck.cards} format={deck.format} commanderId={deck.commanderId} />
-        </div>
+      {/* BOTTOM — Stats panel */}
+      <div className="p-4 rounded-xl" style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)" }}>
+        <p className="text-xs font-semibold mb-3" style={{ color: "var(--muted)" }}>ESTADISTICAS</p>
+        <DeckStats cards={deck.cards} format={deck.format} commanderId={deck.commanderId} />
       </div>
     </div>
   );
