@@ -1,5 +1,5 @@
 "use client";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -35,6 +35,18 @@ interface DeckData {
   cards: DeckCardEntry[];
 }
 
+interface EdhrecRecommendation {
+  name: string;
+  synergy: number;
+  inclusion: number;
+  percentDecks: number;
+  category: string;
+  owned: boolean;
+  cardId: string | null;
+  quantity: number;
+  priceEur: string | null;
+}
+
 const ZONE_LABELS: Record<string, string> = {
   commander: "Comandante",
   mainboard: "Mazo principal",
@@ -59,9 +71,52 @@ export default function DeckBuilder({
   const [nameValue, setNameValue] = useState(deck.name);
   const [saving, setSaving] = useState(false);
   const [hoveredCard, setHoveredCard] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<"collection" | "edhrec">("collection");
+  const [edhrec, setEdhrec] = useState<EdhrecRecommendation[]>([]);
+  const [edhrecLoading, setEdhrecLoading] = useState(false);
+  const [edhrecError, setEdhrecError] = useState<string | null>(null);
+  const [edhrecFilter, setEdhrecFilter] = useState("");
   const router = useRouter();
 
   const deckCardIds = new Set(deck.cards.map((dc) => dc.cardId));
+
+  // Get commander name for EDHREC
+  const commanderEntry = deck.cards.find((c) => c.zone === "commander");
+  const commanderName = commanderEntry?.card.name ?? null;
+
+  // Fetch EDHREC recommendations when commander changes
+  useEffect(() => {
+    if (!commanderName || deck.format !== "commander") {
+      setEdhrec([]);
+      return;
+    }
+    let cancelled = false;
+    setEdhrecLoading(true);
+    setEdhrecError(null);
+    fetch(`/api/edhrec?commander=${encodeURIComponent(commanderName)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.error) {
+          setEdhrecError(data.error);
+          setEdhrec([]);
+        } else {
+          setEdhrec(data.recommendations ?? []);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setEdhrecError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setEdhrecLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [commanderName, deck.format]);
+
+  const filteredEdhrec = edhrec.filter((r) =>
+    r.name.toLowerCase().includes(edhrecFilter.toLowerCase()) ||
+    r.category.toLowerCase().includes(edhrecFilter.toLowerCase())
+  );
 
   const filtered = collection.filter((c) =>
     c.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -158,54 +213,157 @@ export default function DeckBuilder({
   return (
     <div className="flex gap-6 h-full" style={{ minHeight: "calc(100vh - 130px)" }}>
 
-      {/* LEFT — Card selector */}
+      {/* LEFT — Card selector + EDHREC */}
       <div className="w-72 flex-shrink-0 flex flex-col gap-3">
         <div className="p-3 rounded-xl space-y-2 sticky top-4" style={{ backgroundColor: "var(--card-bg)", border: "1px solid var(--border)" }}>
-          <p className="text-xs font-semibold" style={{ color: "var(--muted)" }}>AÑADIR DEL COLECCIÓN</p>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar carta…"
-            className="w-full px-2 py-1.5 rounded-lg text-sm focus:outline-none"
-            style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
-          />
-          <select
-            value={zone}
-            onChange={(e) => setZone(e.target.value)}
-            className="w-full px-2 py-1.5 rounded-lg text-xs focus:outline-none"
-            style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
-          >
-            {deck.format === "commander" && <option value="commander">Comandante</option>}
-            <option value="mainboard">Mazo principal</option>
-            <option value="sideboard">Sideboard</option>
-          </select>
-
-          <div className="max-h-[60vh] overflow-y-auto space-y-0.5 scrollbar-thin">
-            {filtered.slice(0, 80).map((card) => {
-              const img = getImg(card);
-              const inDeck = deckCardIds.has(card.id);
-              return (
-                <div
-                  key={card.id}
-                  className="flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer hover:bg-white/5 transition-colors relative"
-                  onMouseEnter={() => setHoveredCard(card.id)}
-                  onMouseLeave={() => setHoveredCard(null)}
-                  onClick={() => addCard(card.id)}
-                >
-                  {img && <Image src={img} alt={card.name} width={24} height={34} className="rounded flex-shrink-0" style={{ objectFit: "cover" }} />}
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs truncate" style={{ color: inDeck ? "var(--gold-light)" : "var(--foreground)" }}>{card.name}</p>
-                    <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.6rem" }}>{card.typeLine.split("—")[0].trim()}</p>
-                  </div>
-                  <span className="text-xs flex-shrink-0" style={{ color: "var(--muted)" }}>{card.priceEur ? `${card.priceEur}€` : ""}</span>
-                </div>
-              );
-            })}
-            {filtered.length === 0 && (
-              <p className="text-xs text-center py-4" style={{ color: "var(--muted)" }}>Sin resultados</p>
+          {/* Tabs */}
+          <div className="flex gap-1">
+            <button
+              onClick={() => setLeftTab("collection")}
+              className="flex-1 text-xs font-semibold py-1.5 rounded-lg transition-colors"
+              style={{
+                backgroundColor: leftTab === "collection" ? "rgba(201,168,76,0.2)" : "transparent",
+                color: leftTab === "collection" ? "var(--gold)" : "var(--muted)",
+              }}
+            >
+              Mi Colección
+            </button>
+            {deck.format === "commander" && (
+              <button
+                onClick={() => setLeftTab("edhrec")}
+                className="flex-1 text-xs font-semibold py-1.5 rounded-lg transition-colors"
+                style={{
+                  backgroundColor: leftTab === "edhrec" ? "rgba(192,132,252,0.2)" : "transparent",
+                  color: leftTab === "edhrec" ? "#c084fc" : "var(--muted)",
+                }}
+              >
+                EDHREC
+              </button>
             )}
           </div>
+
+          {leftTab === "collection" ? (
+            <>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar carta…"
+                className="w-full px-2 py-1.5 rounded-lg text-sm focus:outline-none"
+                style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
+              />
+              <select
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                className="w-full px-2 py-1.5 rounded-lg text-xs focus:outline-none"
+                style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
+              >
+                {deck.format === "commander" && <option value="commander">Comandante</option>}
+                <option value="mainboard">Mazo principal</option>
+                <option value="sideboard">Sideboard</option>
+              </select>
+
+              <div className="max-h-[60vh] overflow-y-auto space-y-0.5 scrollbar-thin">
+                {filtered.slice(0, 80).map((card) => {
+                  const img = getImg(card);
+                  const inDeck = deckCardIds.has(card.id);
+                  return (
+                    <div
+                      key={card.id}
+                      className="flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer hover:bg-white/5 transition-colors relative"
+                      onMouseEnter={() => setHoveredCard(card.id)}
+                      onMouseLeave={() => setHoveredCard(null)}
+                      onClick={() => addCard(card.id)}
+                    >
+                      {img && <Image src={img} alt={card.name} width={24} height={34} className="rounded flex-shrink-0" style={{ objectFit: "cover" }} />}
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs truncate" style={{ color: inDeck ? "var(--gold-light)" : "var(--foreground)" }}>{card.name}</p>
+                        <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.6rem" }}>{card.typeLine.split("—")[0].trim()}</p>
+                      </div>
+                      <span className="text-xs flex-shrink-0" style={{ color: "var(--muted)" }}>{card.priceEur ? `${card.priceEur}€` : ""}</span>
+                    </div>
+                  );
+                })}
+                {filtered.length === 0 && (
+                  <p className="text-xs text-center py-4" style={{ color: "var(--muted)" }}>Sin resultados</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* EDHREC Recommendations Tab */}
+              {!commanderName ? (
+                <p className="text-xs text-center py-6" style={{ color: "var(--muted)" }}>
+                  Añade un comandante para ver recomendaciones de EDHREC
+                </p>
+              ) : edhrecLoading ? (
+                <div className="text-center py-8">
+                  <p className="text-xs animate-pulse" style={{ color: "#c084fc" }}>Cargando recomendaciones de EDHREC…</p>
+                </div>
+              ) : edhrecError ? (
+                <p className="text-xs text-center py-6" style={{ color: "#fca5a5" }}>
+                  {edhrecError}
+                </p>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    value={edhrecFilter}
+                    onChange={(e) => setEdhrecFilter(e.target.value)}
+                    placeholder="Filtrar recomendaciones…"
+                    className="w-full px-2 py-1.5 rounded-lg text-sm focus:outline-none"
+                    style={{ backgroundColor: "#0f0f13", border: "1px solid var(--border)", color: "var(--foreground)" }}
+                  />
+                  <p className="text-xs" style={{ color: "var(--muted)" }}>
+                    {edhrec.length} cartas populares para <span style={{ color: "#c084fc" }}>{commanderName}</span>
+                  </p>
+                  <div className="max-h-[60vh] overflow-y-auto space-y-0.5 scrollbar-thin">
+                    {filteredEdhrec.slice(0, 100).map((rec) => {
+                      const inDeck = deck.cards.some((dc) => dc.card.name === rec.name);
+                      return (
+                        <div
+                          key={rec.name}
+                          className="flex items-center gap-2 px-2 py-1.5 rounded transition-colors"
+                          style={{ cursor: rec.owned ? "pointer" : "default" }}
+                          onClick={() => rec.cardId && addCard(rec.cardId)}
+                        >
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1">
+                              <p
+                                className="text-xs truncate"
+                                style={{
+                                  color: inDeck ? "var(--gold-light)" : rec.owned ? "var(--foreground)" : "var(--muted)",
+                                }}
+                              >
+                                {rec.name}
+                              </p>
+                              {rec.owned && (
+                                <span className="text-xs flex-shrink-0" style={{ color: "#34d399", fontSize: "0.6rem" }}>
+                                  ✓
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs truncate" style={{ color: "var(--muted)", fontSize: "0.6rem" }}>
+                              {rec.category} · {rec.percentDecks}% mazos
+                            </p>
+                          </div>
+                          <div className="text-right flex-shrink-0">
+                            <p className="text-xs font-semibold" style={{ color: rec.synergy > 0 ? "#34d399" : "#fca5a5" }}>
+                              {rec.synergy > 0 ? "+" : ""}{(rec.synergy * 100).toFixed(0)}%
+                            </p>
+                            <p style={{ color: "var(--muted)", fontSize: "0.55rem" }}>sinergia</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {filteredEdhrec.length === 0 && (
+                      <p className="text-xs text-center py-4" style={{ color: "var(--muted)" }}>Sin resultados</p>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
 
